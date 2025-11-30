@@ -110,6 +110,26 @@ echo "✅ Ngrok URL: $NGROK_URL"
 echo "📡 Webhook URL: $WEBHOOK_URL"
 echo ""
 
+# Проверяем токен перед настройкой webhook
+echo "🔍 Проверяем токен бота..."
+CHECK_RESPONSE=$(curl -s "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/getMe")
+if ! echo "$CHECK_RESPONSE" | grep -q '"ok":true'; then
+    echo "❌ Токен бота невалиден!"
+    echo ""
+    echo "Ответ от API:"
+    echo "$CHECK_RESPONSE" | head -5
+    echo ""
+    echo "Проверьте токен:"
+    echo "  1. Убедитесь, что скопировали токен полностью"
+    echo "  2. Проверьте токен у @BotFather командой /token"
+    echo "  3. Используйте скрипт: ./test-webhook-token.sh <your_token>"
+    if [ -n "$NGROK_PID" ]; then
+        kill $NGROK_PID 2>/dev/null
+    fi
+    exit 1
+fi
+echo "✅ Токен валиден"
+
 # Устанавливаем webhook
 echo "🔧 Настраиваем Telegram webhook..."
 RESPONSE=$(curl -s -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/setWebhook?url=${WEBHOOK_URL}")

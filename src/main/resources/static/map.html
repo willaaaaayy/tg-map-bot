@@ -5,7 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Карта маркеров</title>
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" />
+    <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css" />
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
     <style>
         body {
             margin: 0;
@@ -21,64 +24,254 @@
             top: 10px;
             right: 10px;
             background: white;
+            padding: 15px;
+            border-radius: 5px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.3);
+            z-index: 1000;
+            max-width: 320px;
+            max-height: 90vh;
+            overflow-y: auto;
+        }
+        .info h3 {
+            margin-top: 0;
+            margin-bottom: 10px;
+        }
+        .info select, .info input {
+            width: 100%;
+            padding: 5px;
+            margin: 5px 0;
+            border: 1px solid #ddd;
+            border-radius: 3px;
+            box-sizing: border-box;
+        }
+        .info button {
+            width: 100%;
+            padding: 8px;
+            margin: 5px 0;
+            background: #007bff;
+            color: white;
+            border: none;
+            border-radius: 3px;
+            cursor: pointer;
+        }
+        .info button:hover {
+            background: #0056b3;
+        }
+        .legend {
+            margin-top: 15px;
+            padding-top: 15px;
+            border-top: 1px solid #ddd;
+        }
+        .legend-item {
+            display: flex;
+            align-items: center;
+            margin: 5px 0;
+        }
+        .legend-color {
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            border: 2px solid white;
+            margin-right: 8px;
+        }
+        .legend-color.clean { background-color: green; }
+        .legend-color.dirty { background-color: red; }
+        .legend-color.unknown { background-color: gray; }
+        .stats {
+            margin-top: 10px;
+            padding-top: 10px;
+            border-top: 1px solid #ddd;
+            font-size: 0.9em;
+        }
+        .search-box {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            background: white;
             padding: 10px;
             border-radius: 5px;
-            box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+            box-shadow: 0 2px 10px rgba(0,0,0,0.3);
             z-index: 1000;
-            max-width: 300px;
+            min-width: 250px;
+        }
+        .search-results {
+            max-height: 200px;
+            overflow-y: auto;
+            margin-top: 5px;
+            border-top: 1px solid #ddd;
+            padding-top: 5px;
+        }
+        .search-result-item {
+            padding: 5px;
+            cursor: pointer;
+            border-radius: 3px;
+        }
+        .search-result-item:hover {
+            background-color: #f0f0f0;
         }
     </style>
 </head>
 <body>
     <div id="map"></div>
+    
+    <div class="search-box">
+        <input type="text" id="search-input" placeholder="Поиск по маркерам..." 
+               oninput="searchMarkers(this.value)" />
+        <div id="search-results" class="search-results" style="display: none;"></div>
+    </div>
+    
     <div class="info">
-        <h3>Маркеры на карте</h3>
+        <h3>🗺️ Карта маркеров</h3>
+        <label for="city-select">Город:</label>
+        <select id="city-select" onchange="onCityChange()">
+            <option value="">Все города</option>
+        </select>
+        <label for="status-filter">Статус:</label>
+        <select id="status-filter" onchange="loadMarkers()">
+            <option value="">Все статусы</option>
+            <option value="clean">Чисто</option>
+            <option value="dirty">Грязно</option>
+            <option value="unknown">Неизвестно</option>
+        </select>
         <div id="marker-count">Загрузка...</div>
-        <button onclick="loadMarkers()">Обновить</button>
+        <div id="stats" class="stats"></div>
+        <button onclick="loadMarkers()">🔄 Обновить</button>
+        
+        <div class="legend">
+            <strong>Легенда:</strong>
+            <div class="legend-item">
+                <div class="legend-color clean"></div>
+                <span>Чисто</span>
+            </div>
+            <div class="legend-item">
+                <div class="legend-color dirty"></div>
+                <span>Грязно</span>
+            </div>
+            <div class="legend-item">
+                <div class="legend-color unknown"></div>
+                <span>Неизвестно</span>
+            </div>
+        </div>
     </div>
 
     <script>
-        // Инициализация карты (центр на Саратове)
+        let currentCity = null;
+        let cities = [];
+        let allMarkers = []; // Все загруженные маркеры для поиска
         const map = L.map('map').setView([51.533, 46.034], 13);
         
         L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
             attribution: '© OpenStreetMap contributors'
         }).addTo(map);
 
-        const markers = [];
+        // Инициализируем кластер группу
+        const markersCluster = L.markerClusterGroup({
+            chunkedLoading: true,
+            maxClusterRadius: 50
+        });
+        map.addLayer(markersCluster);
 
-        function loadMarkers() {
-            // Очищаем существующие маркеры
-            markers.forEach(m => map.removeLayer(m));
-            markers.length = 0;
-
-            fetch('/api/markers')
+        // Загружаем список городов
+        function loadCities() {
+            fetch('/api/cities')
                 .then(response => response.json())
                 .then(data => {
-                    document.getElementById('marker-count').textContent = `Найдено маркеров: ${data.length}`;
+                    cities = data;
+                    const select = document.getElementById('city-select');
+                    data.forEach(city => {
+                        const option = document.createElement('option');
+                        option.value = city.id;
+                        option.textContent = city.name;
+                        select.appendChild(option);
+                    });
                     
+                    // Если есть города, выбираем первый по умолчанию
+                    if (data.length > 0) {
+                        select.value = data[0].id;
+                        currentCity = data[0];
+                        updateMapView();
+                    }
+                })
+                .catch(error => {
+                    console.error('Error loading cities:', error);
+                });
+        }
+
+        function onCityChange() {
+            const select = document.getElementById('city-select');
+            const cityId = select.value;
+            
+            if (cityId) {
+                currentCity = cities.find(c => c.id == cityId);
+            } else {
+                currentCity = null;
+            }
+            
+            updateMapView();
+            loadMarkers();
+        }
+
+        function updateMapView() {
+            if (currentCity) {
+                map.setView([currentCity.centerLat, currentCity.centerLng], currentCity.defaultZoom);
+            }
+        }
+
+        function loadMarkers() {
+            // Очищаем кластер
+            markersCluster.clearLayers();
+
+            const cityId = currentCity ? currentCity.id : '';
+            const statusFilter = document.getElementById('status-filter').value;
+            let url = '/api/markers';
+            const params = new URLSearchParams();
+            if (cityId) params.append('cityId', cityId);
+            if (statusFilter) params.append('status', statusFilter);
+            if (params.toString()) url += '?' + params.toString();
+
+            fetch(url)
+                .then(response => response.json())
+                .then(data => {
+                    allMarkers = data; // Сохраняем для поиска
+                    const cityName = currentCity ? ` (${currentCity.name})` : '';
+                    document.getElementById('marker-count').textContent = `Найдено маркеров: ${data.length}${cityName}`;
+                    
+                    // Загружаем статистику
+                    loadStatistics(data);
+                    
+                    if (data.length === 0) {
+                        return;
+                    }
+                    
+                    // Если есть маркеры, подстраиваем карту под них
+                    if (!currentCity && data.length > 0) {
+                        const bounds = data.map(m => [m.lat, m.lng]);
+                        map.fitBounds(bounds, {padding: [50, 50]});
+                    }
+                    
+                    // Создаем маркеры и добавляем в кластер
                     data.forEach(marker => {
                         const color = marker.status === 'clean' ? 'green' : 
                                      marker.status === 'dirty' ? 'red' : 'gray';
                         
                         const icon = L.divIcon({
                             className: 'custom-marker',
-                            html: `<div style="background-color: ${color}; width: 20px; height: 20px; border-radius: 50%; border: 2px solid white;"></div>`,
+                            html: `<div style="background-color: ${color}; width: 20px; height: 20px; border-radius: 50%; border: 2px solid white; box-shadow: 0 2px 4px rgba(0,0,0,0.3);"></div>`,
                             iconSize: [20, 20]
                         });
 
                         const popupContent = `
                             <strong>${marker.label}</strong><br>
-                            Статус: ${marker.status}<br>
+                            Статус: ${getStatusLabel(marker.status)}<br>
                             ${marker.note ? `Примечание: ${marker.note}<br>` : ''}
+                            ${marker.city ? `Город: ${marker.city.name}<br>` : ''}
                             Обновлено: ${new Date(marker.lastSeen).toLocaleString('ru-RU')}
                         `;
 
                         const m = L.marker([marker.lat, marker.lng], {icon: icon})
-                            .addTo(map)
                             .bindPopup(popupContent);
                         
-                        markers.push(m);
+                        markersCluster.addLayer(m);
                     });
                 })
                 .catch(error => {
@@ -87,7 +280,108 @@
                 });
         }
 
-        // Загружаем маркеры при загрузке страницы
+        function getStatusLabel(status) {
+            const labels = {
+                'clean': '✅ Чисто',
+                'dirty': '❌ Грязно',
+                'unknown': '❓ Неизвестно'
+            };
+            return labels[status] || status;
+        }
+
+        function loadStatistics(markers) {
+            // Можно использовать API, но для простоты считаем локально
+            const stats = {
+                total: markers.length,
+                clean: markers.filter(m => m.status === 'clean').length,
+                dirty: markers.filter(m => m.status === 'dirty').length,
+                unknown: markers.filter(m => m.status === 'unknown').length
+            };
+            
+            const statsHtml = `
+                <strong>Статистика:</strong><br>
+                ✅ Чисто: ${stats.clean}<br>
+                ❌ Грязно: ${stats.dirty}<br>
+                ❓ Неизвестно: ${stats.unknown}
+            `;
+            document.getElementById('stats').innerHTML = statsHtml;
+        }
+
+        // Альтернативный вариант: загрузка статистики через API
+        function loadStatisticsFromAPI() {
+            const cityId = currentCity ? currentCity.id : '';
+            let url = '/api/markers/statistics';
+            if (cityId) url += '?cityId=' + cityId;
+            
+            fetch(url)
+                .then(response => response.json())
+                .then(stats => {
+                    const statsHtml = `
+                        <strong>Статистика:</strong><br>
+                        ✅ Чисто: ${stats.clean}<br>
+                        ❌ Грязно: ${stats.dirty}<br>
+                        ❓ Неизвестно: ${stats.unknown}
+                    `;
+                    document.getElementById('stats').innerHTML = statsHtml;
+                })
+                .catch(error => {
+                    console.error('Error loading statistics:', error);
+                });
+        }
+
+        function searchMarkers(query) {
+            const resultsDiv = document.getElementById('search-results');
+            
+            if (!query || query.length < 2) {
+                resultsDiv.style.display = 'none';
+                return;
+            }
+            
+            const lowerQuery = query.toLowerCase();
+            const results = allMarkers.filter(marker => 
+                marker.label.toLowerCase().includes(lowerQuery) ||
+                (marker.note && marker.note.toLowerCase().includes(lowerQuery))
+            ).slice(0, 10); // Ограничиваем 10 результатами
+            
+            if (results.length === 0) {
+                resultsDiv.innerHTML = '<div style="padding: 5px; color: #666;">Ничего не найдено</div>';
+                resultsDiv.style.display = 'block';
+                return;
+            }
+            
+            resultsDiv.innerHTML = results.map(marker => {
+                const statusIcon = marker.status === 'clean' ? '✅' : 
+                                  marker.status === 'dirty' ? '❌' : '❓';
+                return `<div class="search-result-item" onclick="zoomToMarker(${marker.lat}, ${marker.lng}, '${marker.label}')">
+                    ${statusIcon} ${marker.label}
+                </div>`;
+            }).join('');
+            
+            resultsDiv.style.display = 'block';
+        }
+
+        function zoomToMarker(lat, lng, label) {
+            map.setView([lat, lng], 16);
+            // Открываем popup для маркера
+            markersCluster.eachLayer(function(layer) {
+                if (layer.getLatLng().lat === lat && layer.getLatLng().lng === lng) {
+                    layer.openPopup();
+                }
+            });
+            document.getElementById('search-results').style.display = 'none';
+            document.getElementById('search-input').value = '';
+        }
+
+        // Закрываем результаты поиска при клике вне области
+        document.addEventListener('click', function(event) {
+            const searchBox = document.querySelector('.search-box');
+            if (searchBox && !searchBox.contains(event.target)) {
+                document.getElementById('search-results').style.display = 'none';
+            }
+        });
+
+        // Загружаем города и маркеры при загрузке страницы
+        loadCities();
         loadMarkers();
         
         // Обновляем каждые 30 секунд

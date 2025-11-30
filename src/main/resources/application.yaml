@@ -4,6 +4,10 @@ server:
 spring:
   application:
     name: tg-map-bot
+  web:
+    resources:
+      static-locations: classpath:/static/
+      add-mappings: true
   datasource:
     url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:tg_bot}
     username: ${DB_USER:postgres}
@@ -19,7 +23,15 @@ spring:
   flyway:
     enabled: true
     locations: classpath:db/migration
+    validate-on-migrate: true
+    repair-on-migrate: false
 
 telegram:
   bot-token: ${TELEGRAM_BOT_TOKEN:}
   webhook-path: /webhook/telegram
+  map-url: ${MAP_URL:http://localhost:8080/map.html}
+
+yandex:
+  geocoder:
+    api-key: ${YANDEX_GEOCODER_API_KEY:}
+    enabled: ${YANDEX_GEOCODER_ENABLED:false}

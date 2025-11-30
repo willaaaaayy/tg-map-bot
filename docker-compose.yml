@@ -25,7 +25,7 @@ services:
       DB_NAME: tg_bot
       DB_USER: postgres
       DB_PASS: postgres
-      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN}
+      TELEGRAM_BOT_TOKEN: 7769750211:AAG-wImJO5im-x347HG3kNn7ckYJMQjUsfA
     depends_on:
       db:
         condition: service_healthy
