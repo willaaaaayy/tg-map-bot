@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Карта маркеров</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: Arial, sans-serif;
+        }
+        #map {
+            width: 100%;
+            height: 100vh;
+        }
+        .info {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            background: white;
+            padding: 10px;
+            border-radius: 5px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+            z-index: 1000;
+            max-width: 300px;
+        }
+    </style>
+</head>
+<body>
+    <div id="map"></div>
+    <div class="info">
+        <h3>Маркеры на карте</h3>
+        <div id="marker-count">Загрузка...</div>
+        <button onclick="loadMarkers()">Обновить</button>
+    </div>
+
+    <script>
+        // Инициализация карты (центр на Саратове)
+        const map = L.map('map').setView([51.533, 46.034], 13);
+        
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            attribution: '© OpenStreetMap contributors'
+        }).addTo(map);
+
+        const markers = [];
+
+        function loadMarkers() {
+            // Очищаем существующие маркеры
+            markers.forEach(m => map.removeLayer(m));
+            markers.length = 0;
+
+            fetch('/api/markers')
+                .then(response => response.json())
+                .then(data => {
+                    document.getElementById('marker-count').textContent = `Найдено маркеров: ${data.length}`;
+                    
+                    data.forEach(marker => {
+                        const color = marker.status === 'clean' ? 'green' : 
+                                     marker.status === 'dirty' ? 'red' : 'gray';
+                        
+                        const icon = L.divIcon({
+                            className: 'custom-marker',
+                            html: `<div style="background-color: ${color}; width: 20px; height: 20px; border-radius: 50%; border: 2px solid white;"></div>`,
+                            iconSize: [20, 20]
+                        });
+
+                        const popupContent = `
+                            <strong>${marker.label}</strong><br>
+                            Статус: ${marker.status}<br>
+                            ${marker.note ? `Примечание: ${marker.note}<br>` : ''}
+                            Обновлено: ${new Date(marker.lastSeen).toLocaleString('ru-RU')}
+                        `;
+
+                        const m = L.marker([marker.lat, marker.lng], {icon: icon})
+                            .addTo(map)
+                            .bindPopup(popupContent);
+                        
+                        markers.push(m);
+                    });
+                })
+                .catch(error => {
+                    console.error('Error loading markers:', error);
+                    document.getElementById('marker-count').textContent = 'Ошибка загрузки';
+                });
+        }
+
+        // Загружаем маркеры при загрузке страницы
+        loadMarkers();
+        
+        // Обновляем каждые 30 секунд
+        setInterval(loadMarkers, 30000);
+    </script>
+</body>
+</html>
+

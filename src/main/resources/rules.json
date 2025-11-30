@@ -1,0 +1,29 @@
+{
+  "aliases": {
+    "монах": {
+      "coords": [51.533, 46.034],
+      "fuzzy": 0.75
+    },
+    "мясо": {
+      "coords": [51.530, 46.036],
+      "fuzzy": 0.75
+    }
+  },
+  "patterns": [
+    {
+      "regex": "(\\bчисто\\b)",
+      "attribute": "status",
+      "value": "clean"
+    },
+    {
+      "regex": "(\\bгрязно\\b|\\bгрязь\\b)",
+      "attribute": "status",
+      "value": "dirty"
+    },
+    {
+      "regex": "(\\b\\d+\\s*палк[аи]\\b)",
+      "attribute": "note"
+    }
+  ]
+}
+

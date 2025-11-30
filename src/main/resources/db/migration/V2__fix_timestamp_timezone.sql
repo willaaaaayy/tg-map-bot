@@ -1,0 +1,5 @@
+-- Изменяем TIMESTAMP на TIMESTAMP WITH TIME ZONE для корректной работы с Instant
+ALTER TABLE markers 
+    ALTER COLUMN first_seen TYPE TIMESTAMP WITH TIME ZONE,
+    ALTER COLUMN last_seen TYPE TIMESTAMP WITH TIME ZONE;
+

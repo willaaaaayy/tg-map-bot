@@ -1,0 +1,38 @@
+services:
+  db:
+    image: postgres:15
+    container_name: tg-map-bot-db
+    environment:
+      POSTGRES_DB: tg_bot
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  app:
+    build: .
+    container_name: tg-map-bot-app
+    environment:
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_NAME: tg_bot
+      DB_USER: postgres
+      DB_PASS: postgres
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN}
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+    restart: unless-stopped
+
+volumes:
+  db-data:
+

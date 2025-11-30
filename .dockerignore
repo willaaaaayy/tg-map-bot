@@ -1,0 +1,11 @@
+target/
+.idea/
+.git/
+.gitignore
+*.md
+HELP.md
+test-webhook.sh
+.mvn/
+mvnw
+mvnw.cmd
+
