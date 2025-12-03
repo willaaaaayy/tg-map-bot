@@ -24,6 +24,7 @@ public class GeocodingService {
      * Пытается найти координаты по тексту сообщения
      * Сначала проверяет алиасы из rules.json, затем пытается найти адрес в городе
      */
+    @org.springframework.transaction.annotation.Transactional
     public Optional<GeocodeResult> geocode(String text, Long userId) {
         String lowerText = text.toLowerCase();
 
@@ -146,7 +147,9 @@ public class GeocodingService {
         if (userCity.isEmpty()) {
             // Пытаемся найти город в тексте
             for (City city : cityService.getActiveCities()) {
-                if (lowerText.contains(city.getName().toLowerCase())) {
+                // Загружаем имя города в рамках транзакции
+                String cityName = city.getName();
+                if (lowerText.contains(cityName.toLowerCase())) {
                     userCity = Optional.of(city);
                     break;
                 }
@@ -155,8 +158,10 @@ public class GeocodingService {
 
         if (userCity.isPresent()) {
             City city = userCity.get();
+            // Загружаем имя города в рамках транзакции, чтобы избежать LazyInitializationException
+            String cityName = city.getName();
             // Пытаемся извлечь адрес (улица, дом и т.д.)
-            String address = extractAddress(text, city.getName());
+            String address = extractAddress(text, cityName);
             if (address != null && !address.isEmpty()) {
                 // Проверяем, есть ли обученная локация для этого адреса в городе
                 java.util.List<com.willaaaaayy.tg_map_bot.model.LearnedLocation> cityMatches = 
@@ -182,7 +187,7 @@ public class GeocodingService {
                 
                 // Пытаемся использовать Yandex Geocoder
                 Optional<YandexGeocoderService.GeocodeResult> yandexResult = 
-                        yandexGeocoderService.geocode(address, city.getName());
+                        yandexGeocoderService.geocode(address, cityName);
                 
                 if (yandexResult.isPresent()) {
                     YandexGeocoderService.GeocodeResult yandex = yandexResult.get();
@@ -202,7 +207,7 @@ public class GeocodingService {
                 
                 // Fallback: возвращаем центр города, если Yandex не сработал
                 log.info("Found address '{}' in city '{}', using city center (Yandex Geocoder unavailable)", 
-                    address, city.getName());
+                    address, cityName);
                 return Optional.of(GeocodeResult.builder()
                         .lat(city.getCenterLat())
                         .lng(city.getCenterLng())
@@ -295,6 +300,7 @@ public class GeocodingService {
     /**
      * Сохраняет результат геокодирования в обученные локации для кеширования
      */
+    @org.springframework.transaction.annotation.Transactional
     private void saveToLearnedLocations(String text, String normalizedText, 
                                        Double lat, Double lng, City city) {
         try {

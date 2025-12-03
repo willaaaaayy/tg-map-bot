@@ -5,6 +5,7 @@ import com.willaaaaayy.tg_map_bot.repository.MarkerRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.willaaaaayy.tg_map_bot.service.GeocodingService.GeocodeResult;
 
@@ -28,6 +29,7 @@ public class MessageService {
     @org.springframework.beans.factory.annotation.Value("${telegram.map-url:http://localhost:8080/map.html}")
     private String mapUrl;
 
+    @Transactional
     public void handleUpdate(Map<String, Object> update) {
         try {
             Map<String, Object> message = (Map<String, Object>) update.get("message");
@@ -96,6 +98,7 @@ public class MessageService {
         }
     }
 
+    @Transactional(readOnly = true)
     private void handleCommand(String text, Long userId, Long chatId, Map<String, Object> message) {
         String[] parts = text.split("\\s+", 2);
         String command = parts[0].toLowerCase();
@@ -129,14 +132,20 @@ public class MessageService {
                 if (args.isEmpty()) {
                     // Показываем текущий город или список городов
                     cityService.getUserCity(userId).ifPresentOrElse(
-                        city -> telegramBotService.sendMessage(chatId, 
-                            "🏙️ Ваш текущий город: " + city.getName() + "\n" +
-                            "Используйте /city [название] чтобы изменить."),
+                        city -> {
+                            // Загружаем имя города в рамках транзакции
+                            String cityName = city.getName();
+                            telegramBotService.sendMessage(chatId, 
+                                "🏙️ Ваш текущий город: " + cityName + "\n" +
+                                "Используйте /city [название] чтобы изменить.");
+                        },
                         () -> {
                             List<com.willaaaaayy.tg_map_bot.model.City> cities = cityService.getActiveCities();
                             StringBuilder msg = new StringBuilder("🏙️ Доступные города:\n");
                             for (int i = 0; i < cities.size(); i++) {
-                                msg.append(String.format("%d. %s\n", i + 1, cities.get(i).getName()));
+                                // Загружаем имя города в рамках транзакции
+                                String cityName = cities.get(i).getName();
+                                msg.append(String.format("%d. %s\n", i + 1, cityName));
                             }
                             msg.append("\nИспользуйте /city [название] чтобы выбрать.");
                             telegramBotService.sendMessage(chatId, msg.toString());
@@ -147,8 +156,10 @@ public class MessageService {
                     cityService.getCityByName(args.trim()).ifPresentOrElse(
                         city -> {
                             cityService.setUserCity(userId, city.getId());
+                            // Загружаем имя города в рамках транзакции
+                            String cityName = city.getName();
                             telegramBotService.sendMessage(chatId, 
-                                "✅ Город установлен: " + city.getName());
+                                "✅ Город установлен: " + cityName);
                         },
                         () -> telegramBotService.sendMessage(chatId, 
                             "❌ Город не найден. Используйте /cities чтобы увидеть список.")
@@ -189,6 +200,7 @@ public class MessageService {
         }
     }
 
+    @Transactional
     private void handleLocationMessage(String text, String lowerText, Long userId, Map<String, Object> message) {
         // Пытаемся найти координаты через геокодирование
         Optional<GeocodingService.GeocodeResult> geocodeResult = geocodingService.geocode(text, userId);
@@ -220,9 +232,21 @@ public class MessageService {
             // Отправляем подтверждение пользователю
             Long chatId = extractChatId(message);
             if (chatId != null) {
-                telegramBotService.sendMessage(chatId, 
-                    "✅ Метка добавлена: " + result.getLabel() + 
-                    (result.getCity() != null ? " (" + result.getCity().getName() + ")" : ""));
+                // Получаем имя города безопасно (может быть null или lazy)
+                String cityName = null;
+                try {
+                    if (result.getCity() != null) {
+                        cityName = result.getCity().getName();
+                    }
+                } catch (Exception e) {
+                    log.debug("Could not get city name (lazy loading issue): {}", e.getMessage());
+                }
+                
+                String messageText = "✅ Метка добавлена: " + result.getLabel();
+                if (cityName != null) {
+                    messageText += " (" + cityName + ")";
+                }
+                telegramBotService.sendMessage(chatId, messageText);
             }
         } else {
             log.debug("Could not geocode message: {}", text);
@@ -390,6 +414,7 @@ public class MessageService {
     /**
      * Обрабатывает сообщение с геолокацией
      */
+    @Transactional
     private void handleLocationMessage(Map<String, Object> message, Map<String, Object> location, 
                                        Long userId, Long chatId) {
         try {
@@ -446,6 +471,7 @@ public class MessageService {
     /**
      * Обучается на основе reply: связывает текст с геолокацией из исходного сообщения
      */
+    @Transactional
     private void handleLearningFromReply(String text, Map<String, Object> location, 
                                          Long userId, Long chatId, Map<String, Object> message) {
         try {
@@ -545,6 +571,7 @@ public class MessageService {
     /**
      * Обрабатывает reply с "спасибо" - увеличивает репутацию автора исходного сообщения
      */
+    @Transactional
     private void handleThanksReply(Long thankedUserId, Long thankingUserId, Long chatId, 
                                    Map<String, Object> repliedMessage) {
         try {
@@ -565,6 +592,7 @@ public class MessageService {
     /**
      * Обрабатывает команду /reputation
      */
+    @Transactional(readOnly = true)
     private void handleReputationCommand(Long userId, Long chatId) {
         try {
             Optional<com.willaaaaayy.tg_map_bot.model.Reputation> reputation = 
@@ -591,6 +619,7 @@ public class MessageService {
     /**
      * Обрабатывает команду /top
      */
+    @Transactional(readOnly = true)
     private void handleTopCommand(Long chatId) {
         try {
             List<com.willaaaaayy.tg_map_bot.model.Reputation> topUsers = 

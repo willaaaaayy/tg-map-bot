@@ -15,6 +15,7 @@ import java.util.Optional;
 @Service
 @RequiredArgsConstructor
 @Slf4j
+@org.springframework.transaction.annotation.Transactional(readOnly = true)
 public class CityService {
     private final CityRepository cityRepository;
     private final UserCityRepository userCityRepository;
@@ -32,7 +33,7 @@ public class CityService {
                 .map(UserCity::getCity);
     }
 
-    @Transactional
+    @org.springframework.transaction.annotation.Transactional
     public void setUserCity(Long userId, Long cityId) {
         // Снимаем флаг default со всех городов пользователя
         List<UserCity> userCities = userCityRepository.findByUserId(userId);
